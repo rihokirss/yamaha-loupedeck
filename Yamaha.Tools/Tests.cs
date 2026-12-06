@@ -53,8 +53,10 @@ internal static class Tests
         Assert(f.MaxConcurrency == 1, "receiver operations serialize requests");
         Assert(XmlValue.Clean("PÃ¤ev") == "Päev" && XmlValue.Clean("Päev") == "Päev", "metadata encoding repair preserves good Estonian text");
         TestSourceControls();
+        TestInputShortcuts();
         await TestContextExecution();
         await RdsTests.Run();
+        await SettingsTests.Run();
         Console.WriteLine($"{_passed}/{_passed} checks passed");
     }
 
@@ -82,6 +84,21 @@ internal static class Tests
         Assert(SourceControls.ResolveMenu(SourceControls.Menu(state, settings, presets)[0].Token, state with { Input = "Spotify" }, settings, presets) == null, "dynamic folder tokens cannot resolve on a different input");
     }
 
+    private static void TestInputShortcuts()
+    {
+        var settings = new ReceiverSettings();
+        var inputs = new[] { "NET RADIO", "TUNER", "Spotify", "SERVER", "AirPlay", "CD", "OPTICAL", "COAXIAL", "LINE1", "LINE2", "LINE3" }
+            .Select(id => new InputItem(id, id, "")).ToArray();
+        var state = new ReceiverState(Available: true, Power: true, Input: "OPTICAL");
+        SourceAction[] Slots(string input) => SourceControls.Slots(state with { Input = input }, settings, [], inputs);
+        var optical = Slots("OPTICAL");
+        Assert(optical.Select(a => a.Id).SequenceEqual(new[] { "input:NET RADIO", "input:TUNER", "input:Spotify", "input:SERVER", "input:AirPlay", "input:CD", "input:COAXIAL", "input:LINE1" }) && optical[1].Label == "FM", "passive source fills all eight slots with ordered shortcuts and excludes the active source");
+        Assert(Slots("SERVER").Select(a => a.Id).SequenceEqual(new[] { "previous", "play", "next", "stop", "shuffle", "repeat", "input:NET RADIO", "input:TUNER" }) && Slots("Spotify")[4].Id == "input:NET RADIO", "media controls stay in place; only spare slots become inputs");
+        Assert(Slots("NET RADIO").All(a => a.Id.StartsWith("station:")) && SourceControls.Slots(state with { Input = "TUNER" }, settings, [new(4, "FM 101.60 MHz")], inputs).Take(2).Select(a => a.Id).SequenceEqual(new[] { "preset:4", "input:NET RADIO" }), "all configured radio controls take priority over shortcuts");
+        Assert(SourceControls.Slots(state with { Available = false }, settings, [], inputs).All(a => !a.Enabled) && SourceControls.Slots(state with { Power = false }, settings, [], inputs).All(a => !a.Enabled), "input shortcuts stay hidden when disconnected or in standby");
+        Assert(SourceControls.Slots(state, settings, [], [inputs[0], inputs[0], inputs[6]]).Count(a => a.Enabled) == 1, "duplicate inputs are ignored and remaining slots stay disabled");
+    }
+
     private static async Task TestContextExecution()
     {
         var f = new FakeTransport(); using var r = Make(f); await r.RefreshAsync();
@@ -105,6 +122,14 @@ internal static class Tests
         Assert(r.State.Shuffle == "On" && r.State.Repeat == "One", "SERVER context actions update live shuffle and repeat feedback");
         f.Power = false; await r.RefreshAsync(); count = f.Writes.Count;
         Assert(SourceControls.Slots(r.State, r.Settings, r.Presets).All(a => !a.Enabled) && f.Writes.Count == count, "standby context rendering does not issue receiver commands");
+        f.Power = true; f.Input = "OPTICAL"; await r.RefreshAsync();
+        var shortcut = SourceControls.Slots(r.State, r.Settings, r.Presets, r.Inputs)[0];
+        f.Input = "TUNER"; count = f.Writes.Count; cancelled = false;
+        try { await r.ExecuteContextAsync(shortcut); } catch (ReceiverException) { cancelled = true; }
+        Assert(cancelled && f.Writes.Count == count, "stale input shortcut sends no PUT after an external input change");
+        f.Input = "OPTICAL"; await r.RefreshAsync();
+        await r.ExecuteContextAsync(shortcut);
+        Assert(r.State.Input == "NET RADIO" && f.Writes.Count == count + 1 && f.Writes[^1].Contains("<Input_Sel>NET RADIO</Input_Sel>"), "current shortcut selects only the displayed receiver input");
     }
 }
 

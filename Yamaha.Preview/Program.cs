@@ -147,8 +147,31 @@ try
 }
 finally { feedbackField.SetValue(owner, savedFeedback); }
 Console.WriteLine("PASS SDK input dial: one forward step NET RADIO to FM, one backward step returns; preview never retunes");
+typeof(Receiver).GetProperty("State")!.SetValue(contextReceiver, new ReceiverState(Available: true, Power: true, Input: "OPTICAL"));
+foreach (var (slot, expected) in new[] { ("slot0", "NET RADIO"), ("slot1", "FM"), ("slot2", "Spotify"), ("slot3", " ") })
+    if ((string?)labelMethod.Invoke(context, [slot, size]) != expected) throw new Exception("SDK input shortcut caption mismatch: " + slot);
+SaveRaster(imageMethod.Invoke(context, ["slot0", size])!, Path.Combine(contextOutput, "input-shortcut.png"));
+SaveRaster(imageMethod.Invoke(context, ["slot3", size])!, Path.Combine(contextOutput, "unused-black.png"), 90);
+Console.WriteLine("PASS SDK shortcut captions: NET RADIO, FM, Spotify, then blank with a raster preview");
 ownerType.GetProperty("Current", BindingFlags.Public | BindingFlags.Static)!.SetValue(null, null);
 Console.WriteLine("PASS SDK context: source-dependent live labels, all eight images on six inputs, consistent Meedia parent label; no network requests");
+
+// Reproduce the original fatal startup input without touching personal settings or using a receiver.
+var startupPath = Path.Combine(root, ".tmp/startup-preview", Guid.NewGuid().ToString("N"), "settings.json");
+new SettingsFiles().WriteDurable(startupPath, new byte[434]);
+var startupOwner = Activator.CreateInstance(ownerType)!;
+ownerType.GetField("_settingsPath", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(startupOwner, startupPath);
+try
+{
+    ownerType.GetMethod("Load")!.Invoke(startupOwner, null);
+    var startupReceiver = (Receiver)ownerType.GetProperty("Receiver", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(startupOwner)!;
+    if (startupReceiver.State.Available || startupReceiver.Settings.Host.Length > 0) throw new Exception("Invalid settings enabled an unverified receiver");
+    var startupImage = sdkActions[0].GetType().GetMethod("GetCommandImage", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(sdkActions[0], ["power", size])!;
+    SaveRaster(startupImage, Path.Combine(contextOutput, "startup-settings-wait.png"));
+}
+finally { ownerType.GetMethod("Unload")!.Invoke(startupOwner, null); }
+if (File.ReadAllBytes(startupPath).Any(b => b != 0)) throw new Exception("Startup replaced corrupt settings with defaults");
+Console.WriteLine("PASS SDK startup: NUL settings do not throw from Load, offline icon renders, shutdown cancels retries without rewriting settings");
 
 public static class Probe
 {

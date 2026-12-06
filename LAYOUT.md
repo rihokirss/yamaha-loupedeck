@@ -16,12 +16,12 @@ The example above is the **NET RADIO** view. The top row stays fixed; the lower 
 |---|---|---|---|
 | NET RADIO | First four configured favorites | Last four configured favorites | Previous, play/stop, next, stop |
 | TUNER | First four stored FM presets | Next four stored FM presets | All actual stored FM presets |
-| SERVER | Previous, play/pause, next, stop | Shuffle, repeat, blank, blank | Same six controls |
-| Spotify / AirPlay | Previous, play/pause, next, stop | Four blank buttons | Same four controls |
-| CD / OPTICAL / COAXIAL / LINE | Four blank buttons | Four blank buttons | Does not open |
+| SERVER | Previous, play/pause, next, stop | Shuffle, repeat, NET RADIO, FM | Same six controls |
+| Spotify / AirPlay | Previous, play/pause, next, stop | Four input shortcuts | Same four controls |
+| CD / OPTICAL / COAXIAL / LINE | First four input shortcuts | Next four input shortcuts | Does not open |
 | Disconnected | Four blank buttons | Four blank buttons | Does not open |
 
-For manual assignment, use **Yamaha · aktiivne sisend → Sisendinupp 1–8** for the eight lower positions, in row-major order. The names and icons change at runtime. Blank slots are black and do nothing. FM buttons display their frequency, use actual receiver preset IDs and highlight the selected preset; fewer than eight presets leave unused slots blank. The Meedia list can show any additional presets beyond the eight main-page positions.
+For manual assignment, use **Yamaha · aktiivne sisend → Sisendinupp 1–8** for the eight lower positions, in row-major order. The names and icons change at runtime. When powered on, positions not needed for favorites, FM presets or media controls offer one-touch shortcuts to other inputs: NET RADIO and FM first, then the remaining receiver inputs in order, skipping the active one. **Sisendid** still lists every input. Unused slots use an opaque black bitmap and do nothing. FM buttons retain their frequency and active-preset highlight; Meedia lists any additional presets beyond the eight main-page positions.
 
 FM captions learn the receiver's stable RDS **Program Service** name during normal listening and remember it locally by frequency. Until learned, a preset retains its frequency caption. Both the main page and Meedia use the learned name; the icon still shows frequency. There is no automatic scan/retuning. On the wheel, the station name appears above current **Radio Text A/B**, when supplied by the station. See [RDS details and cache management](README.md#automatic-fm-names-and-rds-text).
 

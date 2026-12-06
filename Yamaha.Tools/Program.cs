@@ -2,6 +2,7 @@ using System.Text.Json;
 using Yamaha.Core;
 
 if (args.Length == 0 || args[0] == "test") { await Tests.Run(); return; }
+if (args[0] == "test-settings") { await SettingsTests.Run(); return; }
 var settingsPath = args.Length > 1 ? args[1] : throw new ArgumentException("Pass the local settings JSON path");
 var settings = JsonSerializer.Deserialize<ReceiverSettings>(File.ReadAllText(settingsPath))!;
 using var receiver = new Receiver(settings, new HttpYamahaTransport());

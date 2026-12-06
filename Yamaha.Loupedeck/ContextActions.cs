@@ -26,7 +26,7 @@ public sealed class ContextSlotCommand : PluginDynamicCommand
     private static SourceAction[] Current()
     {
         var r = YamahaPlugin.Current?.Receiver;
-        return SourceControls.Slots(r?.State ?? new(), r?.Settings ?? new(), r?.Presets ?? []);
+        return SourceControls.Slots(r?.State ?? new(), r?.Settings ?? new(), r?.Presets ?? [], r?.Inputs);
     }
     private void Refresh()
     {

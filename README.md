@@ -23,7 +23,7 @@ Open your **Yamaha** workspace in the Windows default profile. The reference lay
 - Upper-left dial: volume number, or `Mute`, `Off`, `Offline`; press to mute. Muting changes the arc to violet.
 - Power button and wheel status: green **SEES** (on), gray **OOTEL** (standby), red **ÜHENDUS PUUDUB** (no connection). A disconnected receiver is never presented as merely in standby, even if its last known power state was on.
 - Radio favorites: white Lucide icons. The active playing station has an amber glow and dot. Green power, amber mute, violet inputs and rose media retain separate functional colors.
-- The lower eight touchscreen buttons follow the confirmed active input: NET RADIO favorites, TUNER stored FM presets, SERVER transport plus shuffle/repeat, or Spotify/AirPlay transport. Passive inputs and unavailable actions leave black, inactive slots. **Meedia** also follows the source and shows FM presets only on TUNER. See [the source-by-source table](LAYOUT.md).
+- The lower eight touchscreen buttons follow the confirmed active input: NET RADIO favorites, TUNER stored FM presets, SERVER transport plus shuffle/repeat, or Spotify/AirPlay transport. While powered on, spare slots offer one-touch input shortcuts, starting with NET RADIO and FM and skipping the current input. Any still-unused slots are black and inactive. **Meedia** follows the source and shows FM presets only on TUNER. See [the source-by-source table](LAYOUT.md).
 - Input selection and the L2 dial share this order: **NET RADIO → TUNER (FM) → all remaining inputs in receiver order**. One dial step switches the preview directly between the two radio sources; press L2 to apply it, as before.
 - FM RDS: the wheel shows the station's Program Service name and current Radio Text (A, or B when A is empty). Preset buttons and the FM menu learn station names while you listen; frequency remains visible and no background station scan is performed.
 - Physical left/right arrows: previous/next only while the Yamaha workspace is active. Elsewhere they send normal left/right arrow keys; their Fn actions are unchanged. If workspace detection fails, they fall back to normal arrows.
@@ -124,6 +124,16 @@ The installer backs up the System profile, local plugins, Yamaha settings and Lo
 Do not run it blindly against another user's profile. To adapt the merge helper, inspect your profile's existing arrow actions and choose the desired workspace button in `tools/prepare_profile.py`, after backing up that profile.
 
 ## Recovery and exports
+
+### Startup and power-loss resilience (1.3.0)
+
+Configuration parsing no longer runs inside Loupedeck's synchronous plugin-load callback. The actions/icons can load even when the settings file is temporarily locked, unreadable, empty or NUL-filled. The background worker retries the primary file three times (with 250ms/1000ms delays), then tries a validated **`settings.json.bak`** in the same private settings directory. Recovery retains receiver identity, volume ceiling, station choices and learned FM names. It does not power on, retune or replay earlier button/dial commands.
+
+The backup tracks the most recently validated primary; before a changed primary is replaced, the previous good version remains available, and the next successful poll brings the backup up to date. Invalid originals are preserved as `settings.json.corrupt-<hash>` (or the corresponding backup filename), never rotated over a good backup. Unchanged configurations are not repeatedly rewritten. New writes use same-directory temporary files, write-through plus [flush-to-disk](https://learn.microsoft.com/dotnet/api/system.io.filestream.flush?view=net-10.0), and file replacement. This reduces interruption risk; it cannot guarantee survival of a failed disk/controller or replace a UPS.
+
+If both copies are unusable, the plugin remains loaded with offline/waiting feedback and retries in the background every roughly six seconds (5s wait plus the read retries). It **does not overwrite the files with defaults or discover an arbitrary receiver**. Restoring a valid configuration allows automatic recovery without restarting Loupedeck. A configured R-N301 model and exact nonempty SystemId are required before receiver communication; a missing Host is allowed for identity-matched SSDP rediscovery. Read/save failures and recovery source are recorded in `%LOCALAPPDATA%\Logi\LogiPluginService\Logs\plugin_logs\YamahaDirect.log`. Ordinary contextual keyboard arrows on other System workspaces remain usable while Yamaha settings are recovering.
+
+To make an intentional settings change, still stop the service first as described above. Keep an independent copy of the private settings outside this directory as well; a local `.bak` protects against a bad write, not loss of the whole disk. Do not publish these files.
 
 For an already installed plugin, `tools/update_plugin.ps1 -Dotnet <dotnet executable>` updates only the plugin after taking a backup. It does not recreate workspaces or overwrite button assignments, and verifies the CT application-profile files are unchanged. The Loupedeck service restarts briefly; other applications do not need a restart.
 

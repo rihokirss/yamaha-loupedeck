@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Yamaha.Core;
 
 namespace Loupedeck.YamahaDirectPlugin;
@@ -17,20 +16,23 @@ public sealed class YamahaDirectPlugin : Plugin
     private DateTime _visibleUntil;
     private readonly string _settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YamahaDirect", "settings.json");
     private Task? _pollTask;
-    private readonly object _settingsSync = new();
+    private SettingsStore _settings = null!;
+    private volatile bool _settingsReady;
     private int _sourceIndex = -1;
     private DateTime _sourceExpires;
     public override void Load()
     {
-        Current = this;
-        // Preserve settings from the first local prototype; no Codex app dependency.
+        // No configuration I/O in the SDK callback: even a broken/locked file must leave actions loaded.
         var legacyPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexController", "Yamaha", "settings.json");
-        if (!File.Exists(_settingsPath) && File.Exists(legacyPath))
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
-            File.Copy(legacyPath, _settingsPath);
-        }
-        var settings = File.Exists(_settingsPath) ? JsonSerializer.Deserialize<ReceiverSettings>(File.ReadAllText(_settingsPath)) ?? new() : new ReceiverSettings();
+        _settings = new SettingsStore(_settingsPath, legacyPath);
+        InitializeReceiver(new());
+        Current = this;
+        _pollTask = Task.Run(Poll);
+    }
+    private void InitializeReceiver(ReceiverSettings settings)
+    {
+        // The placeholder is offline; commands remain disabled until a validated settings load succeeds.
+        var oldVolume = Volume; var oldReceiver = Receiver;
         Receiver = new Receiver(settings, new HttpYamahaTransport(), _stop.Token);
         Receiver.Changed += () => { if (!Receiver.State.Available) Volume?.Discard(); Updated?.Invoke(); };
         Receiver.AddressChanged += SaveSettings;
@@ -38,17 +40,14 @@ public sealed class YamahaDirectPlugin : Plugin
         Volume = new VolumePump(Receiver);
         Volume.Changed += () => VolumeUpdated?.Invoke();
         Volume.Failed += ex => Error(ex);
-        _pollTask = Task.Run(Poll);
+        oldVolume?.Dispose(); oldReceiver?.Dispose();
     }
     private void SaveSettings()
     {
-        lock (_settingsSync)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
-            var temporary = _settingsPath + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(Receiver.Settings, new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(temporary, _settingsPath, true);
-        }
+        if (!_settingsReady) return;
+        try { _settings.Save(Receiver.Settings); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        { Error(new ReceiverException("Seadeid ei saa salvestada; proovin uuesti")); Log.Error("Yamaha settings save: " + ex.GetType().Name); }
     }
     private async Task Poll()
     {
@@ -58,6 +57,22 @@ public sealed class YamahaDirectPlugin : Plugin
         {
             try
             {
+                if (!_settingsReady)
+                {
+                    var loaded = await _settings.LoadAsync(_stop.Token);
+                    if (!loaded.Ready)
+                    {
+                        Error(new ReceiverException("Seaded pole loetavad; proovin uuesti"));
+                        await Task.Delay(5000, _stop.Token);
+                        continue; // Never discover a different receiver or save empty defaults.
+                    }
+                    InitializeReceiver(loaded.Settings!);
+                    _sourceIndex = -1;
+                    _settingsReady = true;
+                    Log.Info("Yamaha settings loaded from " + loaded.Source);
+                    SaveSettings(); // Seed/repair the validated backup even while the receiver is offline.
+                    Updated?.Invoke();
+                }
                 bool visible;
                 try { visible = await WorkspaceVisibility.IsVisible(_stop.Token, Receiver.Settings.WorkspaceId); }
                 catch { visible = DateTime.UtcNow < _visibleUntil; }
@@ -70,7 +85,7 @@ public sealed class YamahaDirectPlugin : Plugin
             catch (Exception ex) when (!_stop.IsCancellationRequested)
             {
                 Error(ex);
-                if (DateTime.UtcNow > nextDiscovery)
+                if (_settingsReady && DateTime.UtcNow > nextDiscovery)
                 {
                     nextDiscovery = DateTime.UtcNow.AddSeconds(30);
                     try { await Receiver.RediscoverAsync(); } catch (Exception foundError) { Error(foundError); }
@@ -80,9 +95,10 @@ public sealed class YamahaDirectPlugin : Plugin
         }
     }
     internal void Touch() => _visibleUntil = DateTime.UtcNow.AddSeconds(4);
-    internal void Execute(Func<Task> action)
+    internal void Execute(Func<Task> action, bool requireSettings = true)
     {
         Touch();
+        if (requireSettings && !_settingsReady) { Error(new ReceiverException("Seaded pole veel laaditud; käsk tühistatud")); return; }
         _ = Task.Run(async () =>
         {
             try { UiError = ""; await action(); Updated?.Invoke(); }
@@ -94,6 +110,7 @@ public sealed class YamahaDirectPlugin : Plugin
     internal void AdjustVolume(int diff)
     {
         Touch();
+        if (!_settingsReady) { Error(new ReceiverException("Seaded pole veel laaditud; käsk tühistatud")); return; }
         if (!Volume.Adjust(diff)) Error(new ReceiverException(Receiver.State.Available ? "Receiver is in standby" : "Receiver offline"));
     }
     internal void BrowseSource(int diff)

@@ -356,10 +356,11 @@ public sealed class Receiver : IDisposable
     {
         // Re-read under the same gate as execution. A stale view must never switch inputs.
         await RefreshInternal();
-        if (!SourceControls.IsCurrent(action, State, Settings, Presets))
+        if (!SourceControls.IsCurrent(action, State, Settings, Presets, Inputs))
             throw new ReceiverException("Input or controls changed; command cancelled");
         if (action.Id.StartsWith("station:")) await PlayStation(action.Id[8..]);
         else if (action.Id.StartsWith("preset:") && int.TryParse(action.Id[7..], out var id)) await SelectPreset(id);
+        else if (action.Id.StartsWith("input:")) await SelectInput(action.Id[6..]);
         else switch (action.Id)
         {
             case "previous": await Step(-1); break;

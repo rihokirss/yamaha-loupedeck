@@ -10,7 +10,7 @@ public record SourceAction(string Input, string Id, string Label, string Icon, b
 /// <summary>Only confirmed receiver state is used here, never the input-dial preview.</summary>
 public static class SourceControls
 {
-    public static SourceAction[] Slots(ReceiverState state, ReceiverSettings settings, PresetItem[] presets)
+    public static SourceAction[] Slots(ReceiverState state, ReceiverSettings settings, PresetItem[] presets, InputItem[]? inputs = null)
     {
         IEnumerable<SourceAction> actions = [];
         if (state.Available)
@@ -23,6 +23,12 @@ public static class SourceControls
                 _ => Menu(state, settings, presets),
             };
         }
+        // The list is already ordered for the input menu and dial (NET RADIO, FM, then the rest).
+        if (state.Available && state.Power && state.Input.Length > 0 && inputs != null)
+            actions = actions.Concat(inputs.Where(i => i.Id != state.Input && i.Id.Length > 0).DistinctBy(i => i.Id)
+                .Select(i => new SourceAction(state.Input, "input:" + i.Id,
+                    i.Id == "TUNER" ? "FM" : i.Name.Length > 0 ? i.Name : i.Id,
+                    i.Id is "NET RADIO" or "TUNER" ? "radio" : i.Id == "SERVER" ? "library" : "cable", true)));
         return actions.Take(8).Concat(Enumerable.Repeat(new SourceAction(state.Input, "", "", "", false), 8)).Take(8).ToArray();
     }
 
@@ -60,6 +66,6 @@ public static class SourceControls
     public static SourceAction? ResolveMenu(string token, ReceiverState state, ReceiverSettings settings, PresetItem[] presets)
         => Menu(state, settings, presets).FirstOrDefault(a => a.Token == token);
 
-    public static bool IsCurrent(SourceAction action, ReceiverState state, ReceiverSettings settings, PresetItem[] presets)
-        => action.Enabled && action.Input == state.Input && Slots(state, settings, presets).Concat(Menu(state, settings, presets)).Any(a => a.Enabled && a.Id == action.Id);
+    public static bool IsCurrent(SourceAction action, ReceiverState state, ReceiverSettings settings, PresetItem[] presets, InputItem[] inputs)
+        => action.Enabled && action.Input == state.Input && Slots(state, settings, presets, inputs).Concat(Menu(state, settings, presets)).Any(a => a.Enabled && a.Id == action.Id);
 }

@@ -69,7 +69,7 @@ public sealed class ContextArrowCommand : PluginDynamicCommand
             try { visible = await WorkspaceVisibility.IsVisible(CancellationToken.None, p.Receiver.Settings.WorkspaceId); } catch { }
             if (visible) await p.Receiver.StepAsync(parameter == "left" ? -1 : 1);
             else p.ClientApplication.SendKeyboardShortcut(parameter == "left" ? VirtualKeyCode.ArrowLeft : VirtualKeyCode.ArrowRight);
-        });
+        }, requireSettings: false); // Ordinary arrows must keep working during settings recovery.
     }
 }
 
