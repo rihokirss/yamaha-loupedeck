@@ -163,6 +163,14 @@ See [TESTING.md](TESTING.md) for automated and receiver tests, plus the checks t
 python .\tools\verify_install.py --baseline .\backups\yamaha-pre-install-20261024-212441
 ```
 
+### Live volume and mute (1.4.0)
+
+Like the [Home Assistant integration](https://github.com/rihokirss/homeasisstant-rn301/blob/main/docs/api-reference.md#volume-and-mute-events), YamahaDirect subscribes directly to the receiver's UPnP RenderingControl events. The wheel, volume dial and mute indicator follow external changes between polls, including on the Codex Controller Yamaha workspace. No additional profile bindings or Home Assistant connection are needed.
+
+The receiver must be able to reach LogiPluginService on a temporary local IPv4 TCP port. Keep this on the local network. The listener checks the receiver address, random callback path, subscription ID and event sequence. Look for "Volume and mute notifications active" in YamahaDirect.log. To check the connection independently, run `dotnet run --project Yamaha.Tools -c Release -- watch "$env:LOCALAPPDATA\YamahaDirect\settings.json"` in PowerShell. This reads status and listens for 13 seconds without sending control commands.
+
+The plugin renews at 80% of the subscription lifetime and reconnects on wake or rediscovery. If a changed volume or mute value remains unreported for two seconds after polling detects it, the plugin replaces the subscription at most once every 30 seconds. Failed subscriptions retry after 60 seconds. Power, source and media metadata still use polling.
+
 The plugin polls every two seconds on the Yamaha workspace, every ten seconds in the background. Knob targets are displayed immediately and then reconciled with receiver state. Rapid volume ticks combine into ordered requests at no more than five per second. Offline commands are discarded, not replayed on reconnect. Volume controls do not power on a standby receiver.
 
 SERVER's full file browser is intentionally excluded. Spotify, AirPlay and SERVER transport behavior needs manual testing with real active playback. No audio listening test or sound-level calibration is claimed.

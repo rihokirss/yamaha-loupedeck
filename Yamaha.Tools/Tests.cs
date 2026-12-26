@@ -8,6 +8,7 @@ internal static class Tests
     private static Receiver Make(FakeTransport transport) => new(new ReceiverSettings { Host = "127.0.0.1", SystemId = "TEST" }, transport);
     public static async Task Run()
     {
+        await FeedbackTests.Run();
         var f = new FakeTransport(); using var r = Make(f); await r.RefreshAsync();
         Assert(r.State.Available && r.Inputs.Length == 6 && r.Presets.Length == 2, "identity, inputs and actual stored presets");
         Assert(r.Inputs.Select(i => i.Id).SequenceEqual(new[] { "NET RADIO", "TUNER", "Spotify", "SERVER", "AirPlay", "OPTICAL" }), "NET RADIO and FM are adjacent first; other inputs retain receiver order");
@@ -135,6 +136,7 @@ internal static class Tests
 
 internal sealed class FakeTransport : IYamahaTransport
 {
+    public Func<Task>? DuringStatus;
     public bool Power = true, Muted, FailNext, RaceOnSelection;
     public int Volume = 14, Preset = 1, Layer = 1, Busy, Reads, MaxConcurrency;
     private int _concurrent;
@@ -180,6 +182,7 @@ internal sealed class FakeTransport : IYamahaTransport
                 return Wrap(new XElement("Main_Zone", new XElement("Input", new XElement("Input_Sel_Item", items))));
             }
             if (request.Descendants("Preset_Sel_Item").Any()) return XElement.Parse("<YAMAHA_AV RC='0'><Tuner><Play_Control><Preset><Preset_Sel_Item><Item_1><Param>1</Param><Title>FM 1</Title></Item_1><Item_2><Param>4</Param><Title>FM 4</Title></Item_2></Preset_Sel_Item></Preset></Play_Control></Tuner></YAMAHA_AV>");
+            if (DuringStatus != null && request.Descendants("Basic_Status").Any()) await DuringStatus();
             if (request.Descendants("Basic_Status").Any()) return XElement.Parse($"<YAMAHA_AV RC='0'><Main_Zone><Basic_Status><Power_Control><Power>{(Power ? "On" : "Standby")}</Power></Power_Control><Volume><Lvl><Val>{Volume}</Val></Lvl><Mute>{(Muted ? "On" : "Off")}</Mute></Volume><Input><Input_Sel>{Input}</Input_Sel></Input></Basic_Status></Main_Zone></YAMAHA_AV>");
             if (request.Descendants("List_Info").Any())
             {

@@ -6,6 +6,14 @@ if (args[0] == "test-settings") { await SettingsTests.Run(); return; }
 var settingsPath = args.Length > 1 ? args[1] : throw new ArgumentException("Pass the local settings JSON path");
 var settings = JsonSerializer.Deserialize<ReceiverSettings>(File.ReadAllText(settingsPath))!;
 using var receiver = new Receiver(settings, new HttpYamahaTransport());
+if (args[0] == "watch")
+{
+    receiver.EnableFeedback(Console.WriteLine);
+    receiver.Changed += () => Console.WriteLine($"Volume {receiver.State.Volume}, mute {receiver.State.Muted}");
+    await receiver.RefreshAsync();
+    await Task.Delay(13000);
+    return;
+}
 await receiver.RefreshAsync();
 Console.WriteLine(JsonSerializer.Serialize(new { State = receiver.State, receiver.Inputs, receiver.Presets }));
 if (args[0] == "inspect") return;

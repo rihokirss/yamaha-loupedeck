@@ -35,6 +35,7 @@ public sealed class YamahaDirectPlugin : Plugin
         var oldVolume = Volume; var oldReceiver = Receiver;
         Receiver = new Receiver(settings, new HttpYamahaTransport(), _stop.Token);
         Receiver.Changed += () => { if (!Receiver.State.Available) Volume?.Discard(); Updated?.Invoke(); };
+        Receiver.EnableFeedback(message => Log.Info("Yamaha: " + message));
         Receiver.AddressChanged += SaveSettings;
         Receiver.SettingsChanged += SaveSettings;
         Volume = new VolumePump(Receiver);

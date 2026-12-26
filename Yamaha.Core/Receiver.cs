@@ -3,7 +3,7 @@ using System.Xml.Linq;
 namespace Yamaha.Core;
 
 /// <summary>All composite operations and polling share one receiver lock.</summary>
-public sealed class Receiver : IDisposable
+public sealed partial class Receiver : IDisposable
 {
     private readonly IYamahaTransport _transport;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -15,7 +15,7 @@ public sealed class Receiver : IDisposable
     private string? _lastStation;
     private (string Menu, string Track)? _lastServerTrack;
     public ReceiverSettings Settings { get; }
-    public ReceiverState State { get; private set; } = new();
+    public ReceiverState State => _state;
     public InputItem[] Inputs { get; private set; } = [];
     public PresetItem[] Presets { get; private set; } = [];
     public event Action? Changed;
@@ -46,7 +46,7 @@ public sealed class Receiver : IDisposable
     }
     private Task<XElement> Get(params string[] path) => Send(false, path, "GetParam");
     private Task<XElement> Put(string[] path, object value) => Send(true, path, value);
-    private void Publish(ReceiverState s) { State = s; Changed?.Invoke(); }
+
     private async Task Run(Func<Task> action, bool requireOnline = true)
     {
         // Do not retain commands across an outage.
@@ -61,7 +61,12 @@ public sealed class Receiver : IDisposable
         {
             var offline = ex is HttpRequestException or OperationCanceledException or System.Net.Sockets.SocketException or System.Xml.XmlException;
             if (offline) { _verified = false; _rds.Reset(); }
-            Publish(State with { Available = offline ? false : State.Available, Error = ex.Message });
+            lock (_stateLock)
+            {
+                if (offline) RestartFeedback(null);
+                _state = State with { Available = !offline && State.Available, Error = ex.Message };
+            }
+            Changed?.Invoke();
             throw;
         }
         finally { _gate.Release(); }
@@ -90,7 +95,7 @@ public sealed class Receiver : IDisposable
         var host = await Discovery.FindAsync(Settings, _ct);
         if (host == null) return;
         await _gate.WaitAsync(_ct);
-        try { Settings.Host = host; _verified = false; AddressChanged?.Invoke(); }
+        try { lock (_stateLock) RestartFeedback(null); Settings.Host = host; _verified = false; AddressChanged?.Invoke(); }
         finally { _gate.Release(); }
         await RefreshAsync();
     }
@@ -105,6 +110,8 @@ public sealed class Receiver : IDisposable
 
     private async Task RefreshInternal()
     {
+        long volumeVersion, muteVersion;
+        lock (_stateLock) (volumeVersion, muteVersion) = (_volumeVersion, _muteVersion);
         var xml = await Get("Main_Zone", "Basic_Status");
         var basic = xml.Element("Main_Zone")?.Element("Basic_Status") ?? throw new ReceiverException("Basic_Status missing");
         var input = basic.Value("Input", "Input_Sel");
@@ -141,7 +148,7 @@ public sealed class Receiver : IDisposable
             else { _rds.Reset(); state = state with { Playback = "Stop", Title = "", Station = "" }; }
         }
         else state = state with { Playback = "Stop", Title = "", Station = "" };
-        Publish(state);
+        PublishPoll(state, volumeVersion, muteVersion);
     }
     public string Tag(string input) => Inputs.FirstOrDefault(i => i.Id == input)?.Tag ?? input switch { "NET RADIO" => "NET_RADIO", "TUNER" => "Tuner", "SERVER" => "SERVER", "Spotify" => "Spotify", "AirPlay" => "AirPlay", _ => "" };
     private async Task PowerOn()
@@ -372,5 +379,5 @@ public sealed class Receiver : IDisposable
             default: throw new ReceiverException("Unknown context action");
         }
     });
-    public void Dispose() => _transport.Dispose();
+
 }
